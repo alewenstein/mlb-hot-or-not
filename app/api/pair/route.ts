@@ -4,21 +4,31 @@ export const dynamic = 'force-dynamic'
 import sql from '@/lib/db'
 
 export async function GET() {
-  // Pick one of the least-played players, then a random opponent
-  const [player1] = await sql`
-    SELECT id, name, team, headshot_url, elo
+  // Pick a random eligible position (>= 4 players)
+  const positions = await sql`
+    SELECT position
     FROM players
-    ORDER BY games ASC, RANDOM()
-    LIMIT 1
-  `
-
-  const [player2] = await sql`
-    SELECT id, name, team, headshot_url, elo
-    FROM players
-    WHERE id != ${player1.id}
+    WHERE position IS NOT NULL
+    GROUP BY position
+    HAVING COUNT(*) >= 4
     ORDER BY RANDOM()
     LIMIT 1
   `
 
-  return NextResponse.json([player1, player2])
+  if (!positions.length) {
+    return NextResponse.json({ error: 'No eligible positions' }, { status: 500 })
+  }
+
+  const position = positions[0].position
+
+  // Pick 4 least-played players from that position
+  const players = await sql`
+    SELECT id, name, team, headshot_url, elo, position
+    FROM players
+    WHERE position = ${position}
+    ORDER BY games ASC, RANDOM()
+    LIMIT 4
+  `
+
+  return NextResponse.json({ players, position })
 }

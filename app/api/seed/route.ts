@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server'
 import sql from '@/lib/db'
 
+function normalizePosition(abbr: string): string {
+  if (['LF', 'CF', 'RF', 'OF'].includes(abbr)) return 'OF'
+  if (abbr === 'TWP') return 'P'
+  return abbr
+}
+
 export async function POST() {
-  // Create tables
+  // Create players table if not exists
   await sql`
     CREATE TABLE IF NOT EXISTS players (
       id SERIAL PRIMARY KEY,
@@ -17,11 +23,20 @@ export async function POST() {
     )
   `
 
+  // Add position column if it doesn't exist yet (preserves all existing Elo data)
+  await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS position TEXT`
+
+  // Create matchups table for MaxDiff votes
   await sql`
-    CREATE TABLE IF NOT EXISTS votes (
+    CREATE TABLE IF NOT EXISTS matchups (
       id SERIAL PRIMARY KEY,
-      winner_id INTEGER REFERENCES players(id),
-      loser_id INTEGER REFERENCES players(id),
+      player1_id INTEGER REFERENCES players(id),
+      player2_id INTEGER REFERENCES players(id),
+      player3_id INTEGER REFERENCES players(id),
+      player4_id INTEGER REFERENCES players(id),
+      best_id INTEGER REFERENCES players(id),
+      worst_id INTEGER REFERENCES players(id),
+      position TEXT NOT NULL,
       created_at TIMESTAMP DEFAULT NOW()
     )
   `
@@ -34,18 +49,22 @@ export async function POST() {
   const data = await res.json()
   const players = data.people || []
 
-  let inserted = 0
+  let upserted = 0
   for (const player of players) {
     const headshotUrl = `https://img.mlbstatic.com/mlb/images/players/head_shot/${player.id}.jpg`
     const teamName = player.currentTeam?.name || 'Free Agent'
+    const position = normalizePosition(player.primaryPosition?.abbreviation || 'Unknown')
 
     await sql`
-      INSERT INTO players (mlb_id, name, team, headshot_url)
-      VALUES (${player.id}, ${player.fullName}, ${teamName}, ${headshotUrl})
-      ON CONFLICT (mlb_id) DO UPDATE SET headshot_url = EXCLUDED.headshot_url, team = EXCLUDED.team
+      INSERT INTO players (mlb_id, name, team, headshot_url, position)
+      VALUES (${player.id}, ${player.fullName}, ${teamName}, ${headshotUrl}, ${position})
+      ON CONFLICT (mlb_id) DO UPDATE SET
+        headshot_url = EXCLUDED.headshot_url,
+        team = EXCLUDED.team,
+        position = EXCLUDED.position
     `
-    inserted++
+    upserted++
   }
 
-  return NextResponse.json({ message: 'Seeded', inserted })
+  return NextResponse.json({ message: 'Migrated', upserted })
 }
