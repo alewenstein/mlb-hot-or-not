@@ -7,7 +7,7 @@ export async function GET() {
   const hottest = await sql`
     SELECT id, name, team, headshot_url, elo, wins, losses, games
     FROM players
-    WHERE games >= 5
+    WHERE games >= 3
     ORDER BY elo DESC
     LIMIT 9
   `
@@ -15,7 +15,7 @@ export async function GET() {
   const ugliest = await sql`
     SELECT id, name, team, headshot_url, elo, wins, losses, games
     FROM players
-    WHERE games >= 5
+    WHERE games >= 3
     ORDER BY elo ASC
     LIMIT 9
   `
